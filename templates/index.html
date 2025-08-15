@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MES大数据预警看板</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+
+    <!-- 配置Tailwind自定义颜色 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#165DFF',
+                        success: '#52C41A',
+                        warning: '#FAAD14',
+                        danger: '#FF4D4F',
+                        'dark-1': '#1F2329',
+                        'dark-2': '#4E5969',
+                        'light-1': '#F2F3F5',
+                        'light-2': '#E5E6EB'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                }
+            }
+        }
+    </script>
+
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .card-shadow {
+                box-shadow: 0 2px 14px 0 rgba(0, 0, 0, 0.06);
+            }
+            .alert-badge {
+                border-radius: 100px;
+                padding: 0.25rem 0.5rem;
+                font-size: 0.75rem;
+                font-weight: 500;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-dark-1 min-h-screen">
+    <!-- 顶部导航栏 -->
+    <header class="bg-white shadow-sm sticky top-0 z-50">
+        <div class="container mx-auto px-4 py-3 flex justify-between items-center">
+            <div class="flex items-center">
+                <i class="fa fa-line-chart text-primary text-2xl mr-3"></i>
+                <h1 class="text-xl font-bold">MES大数据预警看板</h1>
+            </div>
+
+            <div class="flex items-center gap-6">
+                <div class="flex items-center">
+                    <span id="last-update" class="text-sm text-dark-2">最后更新: --</span>
+                </div>
+
+                <div class="relative" id="alert-container">
+                    <button id="alert-button" class="relative p-1 rounded-full hover:bg-light-1 transition-colors">
+                        <i class="fa fa-bell-o text-dark-2 text-xl"></i>
+                        <span id="alert-count" class="absolute top-0 right-0 w-4 h-4 bg-danger text-white text-xs rounded-full flex items-center justify-center">0</span>
+                    </button>
+
+                    <!-- 预警下拉框 -->
+                    <div id="alert-dropdown" class="hidden absolute right-0 mt-2 w-80 bg-white rounded-lg shadow-lg border border-light-2 z-50">
+                        <div class="p-3 border-b border-light-2 flex justify-between items-center">
+                            <h3 class="font-medium">最新预警</h3>
+                            <span id="critical-alerts" class="text-xs text-danger">0 个紧急</span>
+                        </div>
+                        <div id="alert-list" class="max-h-80 overflow-y-auto">
+                            <!-- 预警内容将通过JS动态填充 -->
+                        </div>
+                        <div class="p-2 border-t border-light-2 text-center">
+                            <a href="#alerts-section" class="text-sm text-primary hover:underline">查看全部</a>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex items-center">
+                    <img src="https://picsum.photos/id/1005/32/32" alt="用户头像" class="w-8 h-8 rounded-full">
+                    <span class="ml-2 text-sm hidden md:inline">管理员</span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main class="container mx-auto px-4 py-6">
+        <!-- 概览卡片 -->
+        <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5 mb-6">
+            <!-- 生产达成率 -->
+            <div class="bg-white rounded-xl p-5 card-shadow">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-dark-2 text-sm">生产计划达成率</p>
+                        <h3 id="production-rate" class="text-3xl font-bold mt-2">0%</h3>
+                    </div>
+                    <div class="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
+                        <i class="fa fa-industry text-primary"></i>
+                    </div>
+                </div>
+                <div class="mt-4">
+                    <div class="w-full bg-light-1 rounded-full h-2">
+                        <div id="production-progress" class="bg-primary h-2 rounded-full" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 设备OEE -->
+            <div class="bg-white rounded-xl p-5 card-shadow">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-dark-2 text-sm">设备平均OEE</p>
+                        <h3 id="oee-average" class="text-3xl font-bold mt-2">0%</h3>
+                    </div>
+                    <div class="w-10 h-10 rounded-full bg-success/10 flex items-center justify-center">
+                        <i class="fa fa-cogs text-success"></i>
+                    </div>
+                </div>
+                <div class="mt-4">
+                    <div class="w-full bg-light-1 rounded-full h-2">
+                        <div id="oee-progress" class="bg-success h-2 rounded-full" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 产品合格率 -->
+            <div class="bg-white rounded-xl p-5 card-shadow">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-dark-2 text-sm">产品合格率</p>
+                        <h3 id="pass-rate" class="text-3xl font-bold mt-2">0%</h3>
+                    </div>
+                    <div class="w-10 h-10 rounded-full bg-warning/10 flex items-center justify-center">
+                        <i class="fa fa-check-square-o text-warning"></i>
+                    </div>
+                </div>
+                <div class="mt-4">
+                    <div class="w-full bg-light-1 rounded-full h-2">
+                        <div id="pass-progress" class="bg-warning h-2 rounded-full" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 未处理预警 -->
+            <div class="bg-white rounded-xl p-5 card-shadow">
+                <div class="flex justify-between items-start">
+                    <div>
+                        <p class="text-dark-2 text-sm">未处理预警</p>
+                        <h3 id="active-alerts" class="text-3xl font-bold mt-2 text-danger">0</h3>
+                    </div>
+                    <div class="w-10 h-10 rounded-full bg-danger/10 flex items-center justify-center">
+                        <i class="fa fa-exclamation-triangle text-danger"></i>
+                    </div>
+                </div>
+                <div class="mt-4 text-sm text-dark-2">
+                    <span id="warning-alerts">0 个警告</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- 生产进度与设备状态 -->
+        <section class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+            <!-- 生产进度 -->
+            <div class="bg-white rounded-xl p-5 card-shadow lg:col-span-2">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="font-bold text-lg">生产进度</h2>
+                    <div class="text-sm text-dark-2">今日各生产线产量对比</div>
+                </div>
+                <div class="h-80">
+                    <canvas id="production-chart"></canvas>
+                </div>
+            </div>
+
+            <!-- 设备状态 -->
+            <div class="bg-white rounded-xl p-5 card-shadow">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="font-bold text-lg">设备状态</h2>
+                    <div class="text-sm text-dark-2">实时监控</div>
+                </div>
+                <div id="equipment-status-list" class="space-y-3 max-h-80 overflow-y-auto pr-1">
+                    <!-- 设备状态将通过JS动态填充 -->
+                </div>
+            </div>
+        </section>
+
+        <!-- 质量控制与物料库存 -->
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+            <!-- 质量控制 -->
+            <div class="bg-white rounded-xl p-5 card-shadow">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="font-bold text-lg">质量控制</h2>
+                    <div class="text-sm text-dark-2">最近批次质检结果</div>
+                </div>
+                <div class="h-72">
+                    <canvas id="quality-chart"></canvas>
+                </div>
+
+                <div class="grid grid-cols-3 gap-3 mt-5">
+                    <div class="bg-light-1 rounded-lg p-3">
+                        <div class="text-dark-2 text-sm">外观不良</div>
+                        <div id="defect-appearance" class="text-danger font-medium mt-1">0</div>
+                    </div>
+                    <div class="bg-light-1 rounded-lg p-3">
+                        <div class="text-dark-2 text-sm">尺寸超差</div>
+                        <div id="defect-size" class="text-danger font-medium mt-1">0</div>
+                    </div>
+                    <div class="bg-light-1 rounded-lg p-3">
+                        <div class="text-dark-2 text-sm">性能不达标</div>
+                        <div id="defect-performance" class="text-danger font-medium mt-1">0</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 物料库存 -->
+            <div class="bg-white rounded-xl p-5 card-shadow">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="font-bold text-lg">物料库存</h2>
+                    <div class="text-sm text-dark-2">当前库存与安全库存对比</div>
+                </div>
+                <div class="h-72">
+                    <canvas id="materials-stock-chart"></canvas>
+                </div>
+
+                <div class="mt-5">
+                    <div class="overflow-x-auto">
+                        <table class="min-w-full">
+                            <thead>
+                                <tr class="bg-light-1 text-left text-xs font-medium text-dark-2 uppercase tracking-wider">
+                                    <th class="px-2 py-2">物料ID</th>
+                                    <th class="px-2 py-2">名称</th>
+                                    <th class="px-2 py-2">当前库存</th>
+                                    <th class="px-2 py-2">安全库存</th>
+                                    <th class="px-2 py-2">状态</th>
+                                </tr>
+                            </thead>
+                            <tbody id="materials-table-body" class="divide-y divide-light-2">
+                                <!-- 物料数据将通过JS动态填充 -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 能耗监控与安全评分 -->
+        <section class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+            <!-- 能耗监控 -->
+            <div class="bg-white rounded-xl p-5 card-shadow">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="font-bold text-lg">能耗监控</h2>
+                    <div id="energy-date" class="text-sm text-dark-2">--</div>
+                </div>
+                <div class="grid grid-cols-3 gap-4 mb-5">
+                    <div class="bg-light-1 rounded-lg p-3 text-center">
+                        <div class="text-dark-2 text-sm">电力消耗</div>
+                        <div id="electricity-value" class="font-medium mt-1">0 kWh</div>
+                        <div id="electricity-trend" class="text-xs mt-1">--</div>
+                    </div>
+                    <div class="bg-light-1 rounded-lg p-3 text-center">
+                        <div class="text-dark-2 text-sm">水资源消耗</div>
+                        <div id="water-value" class="font-medium mt-1">0 m³</div>
+                        <div id="water-trend" class="text-xs mt-1">--</div>
+                    </div>
+                    <div class="bg-light-1 rounded-lg p-3 text-center">
+                        <div class="text-dark-2 text-sm">燃气消耗</div>
+                        <div id="gas-value" class="font-medium mt-1">0 m³</div>
+                        <div id="gas-trend" class="text-xs mt-1">--</div>
+                    </div>
+                </div>
+                <div class="h-56">
+                    <canvas id="energy-chart"></canvas>
+                </div>
+                <div class="mt-3 text-right text-sm">
+                    今日能耗成本: <span id="energy-cost" class="font-medium">¥0.00</span>
+                </div>
+            </div>
+
+            <!-- 安全评分 -->
+            <div class="bg-white rounded-xl p-5 card-shadow">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="font-bold text-lg">安全评分</h2>
+                    <div class="text-sm text-dark-2">各区域安全状况评估</div>
+                </div>
+                <div class="h-64">
+                    <canvas id="safety-chart"></canvas>
+                </div>
+
+                <div class="mt-5">
+                    <div class="text-sm font-medium mb-2">区域安全评分</div>
+                    <div id="safety-areas" class="space-y-2">
+                        <!-- 安全区域评分将通过JS动态填充 -->
+                    </div>
+                </div>
+
+                <div class="mt-5">
+                    <div class="text-sm font-medium mb-2">安全预警</div>
+                    <div id="safety-alerts" class="space-y-2">
+                        <!-- 安全预警将通过JS动态填充 -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 设备参数预测 -->
+        <section class="bg-white rounded-xl p-5 card-shadow mb-6">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="font-bold text-lg">设备参数预测</h2>
+                <div class="flex items-center">
+                    <span class="text-sm text-dark-2 mr-2">选择设备:</span>
+                    <select id="equipment-select" class="border border-light-2 rounded-lg px-2 py-1 text-sm">
+                        <!-- 设备选项将通过JS动态填充 -->
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- 温度预测 -->
+                <div>
+                    <div class="flex justify-between items-center mb-2">
+                        <h3 class="font-medium">温度预测 (°C)</h3>
+                        <div id="temperature-anomalies" class="text-sm"></div>
+                    </div>
+                    <div class="h-64">
+                        <canvas id="temperature-forecast-chart"></canvas>
+                    </div>
+                </div>
+
+                <!-- 压力预测 -->
+                <div>
+                    <div class="flex justify-between items-center mb-2">
+                        <h3 class="font-medium">压力预测 (Pa)</h3>
+                        <div id="pressure-anomalies" class="text-sm"></div>
+                    </div>
+                    <div class="h-64">
+                        <canvas id="pressure-forecast-chart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- 预警处理中心（带筛选功能） -->
+        <section id="alerts-section" class="mb-6">
+            <div class="bg-white rounded-xl p-5 card-shadow">
+                <div class="flex flex-wrap justify-between items-center mb-4 gap-4">
+                    <h2 class="font-bold text-lg">预警处理中心</h2>
+
+                    <!-- 筛选条件区域 -->
+                    <div class="flex flex-wrap gap-3">
+                        <!-- 预警类型筛选 -->
+                        <select id="alert-type-filter" class="border border-light-2 rounded-lg px-3 py-1 text-sm">
+                            <option value="">所有类型</option>
+                            <option value="production">生产</option>
+                            <option value="equipment">设备</option>
+                            <option value="quality">质量</option>
+                            <option value="material">物料</option>
+                            <option value="energy">能耗</option>
+                            <option value="safety">安全</option>
+                            <option value="prediction">预测</option>
+                        </select>
+
+                        <!-- 预警级别筛选 -->
+                        <select id="alert-severity-filter" class="border border-light-2 rounded-lg px-3 py-1 text-sm">
+                            <option value="">所有级别</option>
+                            <option value="critical">紧急</option>
+                            <option value="warning">警告</option>
+                        </select>
+
+                        <!-- 时间范围筛选 -->
+                        <select id="alert-time-filter" class="border border-light-2 rounded-lg px-3 py-1 text-sm">
+                            <option value="">所有时间</option>
+                            <option value="today">今天</option>
+                            <option value="yesterday">昨天</option>
+                            <option value="7days">近7天</option>
+                            <option value="30days">近30天</option>
+                        </select>
+
+                        <!-- 处理状态筛选 -->
+                        <select id="alert-status-filter" class="border border-light-2 rounded-lg px-3 py-1 text-sm">
+                            <option value="">所有状态</option>
+                            <option value="new">未处理</option>
+                            <option value="processing">处理中</option>
+                            <option value="resolved">已解决</option>
+                        </select>
+
+                        <!-- 筛选按钮 -->
+                        <button id="filter-btn" class="bg-primary text-white px-3 py-1 rounded-lg text-sm">
+                            <i class="fa fa-filter mr-1"></i>筛选
+                        </button>
+
+                        <!-- 重置按钮 -->
+                        <button id="reset-filter-btn" class="bg-light-1 text-dark-2 px-3 py-1 rounded-lg text-sm">
+                            <i class="fa fa-refresh mr-1"></i>重置
+                        </button>
+                    </div>
+
+                    <div class="text-sm text-dark-2">未处理预警</div>
+                </div>
+
+                <!-- 预警表格 -->
+                <div class="overflow-x-auto">
+                    <table class="min-w-full">
+                        <thead>
+                            <tr class="bg-light-1 text-left text-xs font-medium text-dark-2 uppercase tracking-wider">
+                                <th class="px-4 py-3">时间</th>
+                                <th class="px-4 py-3">类型</th>
+                                <th class="px-4 py-3">级别</th>
+                                <th class="px-4 py-3">预警信息</th>
+                                <th class="px-4 py-3">位置</th>
+                                <th class="px-4 py-3">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody id="alerts-table-body" class="divide-y divide-light-2">
+                            <!-- 预警数据将通过JS动态填充 -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="bg-white border-t border-light-2 py-4">
+        <div class="container mx-auto px-4 text-center text-dark-2 text-sm">
+            © 2025 MES大数据预警系统 | 版本 1.0.0
+        </div>
+    </footer>
+
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>
